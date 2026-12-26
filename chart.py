@@ -102,6 +102,15 @@ def populate_database():
     conn.commit()
     conn.close()
 
+def is_database_empty() -> bool:
+    """Check whether the database has no category data yet."""
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute('SELECT EXISTS (SELECT 1 FROM categories)')
+    has_rows = cursor.fetchone()[0]
+    conn.close()
+    return not has_rows
+
 def get_categories_by_type(node_type: str) -> List[str]:
     """Get all categories of a specific node type."""
     conn = sqlite3.connect(DB_FILE)
@@ -164,8 +173,9 @@ class CategoryDB:
     """Dictionary-like interface for backward compatibility."""
     
     def __init__(self):
-        if not os.path.exists(DB_FILE):
-            create_database()
+        create_database()
+        # Only build the data once; call populate_database() to rebuild it
+        if is_database_empty():
             populate_database()
     
     def __getitem__(self, key):
@@ -188,7 +198,5 @@ class CategoryDB:
         conn.close()
         return ['all_clauses'] + node_types
 
-# Initialize database and create compatibility object
-create_database()
-populate_database()
+# Create compatibility object, building the database on first use
 cats = CategoryDB()
