@@ -58,6 +58,13 @@ for t in all_trees:
 #...64 results
 ```
 
+If no list is given, all three functions use the grammar_categories db to swap functions that share a type, such as DefArt and IndefArt. The db comes from the online function table, so pass your grammar to skip functions it doesn't have
+
+```python
+grammar = pgf.readPGF("Parse.pgf")
+all_trees = cartesian_substitution(expr, grammar=grammar)
+```
+
 ### Clause Extraction:
 
 Use separate_clause to extract clauses from larger bodies of text. This extracts text according to grammar rules, not context relevant n-grams or text samples.

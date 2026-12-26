@@ -38,64 +38,87 @@ def get_category(fun, cats):
             return cat
     return None
 
-# only substitutes first valid item
-def substitute_one(expr, cats=cats):
-    fun, args = expr.unpack()
-    results = []
+# turn any accepted cats input into a list of lists of swappable functions
+def _get_groups(cats, grammar=None):
+    if isinstance(cats, CategoryDB):
+        # the category db can't be looped over, so use its groups of swappable functions
+        cats = get_interchangeable_groups()
+    elif cats and isinstance(cats[0], str):
+        cats = [cats]
+    if grammar is None:
+        return cats
 
-    # make new tree
-    if fun in cats:
-        for alt in cats:
-            if alt != fun:
-                results.append(pgf.Expr(alt, args))
+    # drop functions the grammar doesn't have, and split up any with different types
+    groups = []
+    for cat in cats:
+        by_type = {}
+        for fun in cat:
+            try:
+                fun_type = str(grammar.functionType(fun))
+            except KeyError:
+                continue
+            by_type.setdefault(fun_type, []).append(fun)
+        groups.extend(by_type.values())
+    return groups
+
+def _contains(expr, cat):
+    fun, args = expr.unpack()
+    return fun in cat or any(_contains(arg, cat) for arg in args)
+
+# substitutes one matching item at a time
+# pass grammar to skip functions that it doesn't have
+def substitute_one(expr, cats=cats, grammar=None):
+    def replace(expr, cat):
+        fun, args = expr.unpack()
+
+        # make new tree
+        if fun in cat:
+            return [pgf.Expr(alt, args) for alt in cat if alt != fun]
+
+        # else recurse into children
+        results = []
+        for i, arg in enumerate(args):
+            for new_arg in replace(arg, cat):
+                new_args = list(args)
+                new_args[i] = new_arg
+                results.append(pgf.Expr(fun, new_args))
         return results
 
-    # else recurse into children
-    for i, arg in enumerate(args):
-        for new_arg in substitute_one(arg, cats):
-            new_args = list(args)
-            new_args[i] = new_arg
-            results.append(pgf.Expr(fun, new_args))
+    results = []
+    for cat in _get_groups(cats, grammar):
+        results.extend(replace(expr, cat))
     return results
 
-# complete all valid substitutions for the whole text
-def substitute_all(expr, cats=cats):
-    def replace(expr, target_fun):
+# complete all valid substitutions for the whole text, one category at a time
+def substitute_all(expr, cats=cats, grammar=None):
+    def replace(expr, cat, target_fun):
         fun, args = expr.unpack()
-        if fun in cats:
+        if fun in cat:
             fun = target_fun
-        new_args = [replace(arg, target_fun) for arg in args]
-        return pgf.Expr(fun, new_args)
-    if type(cats[0]) == list:
-        all_results = []
-        for cat in cats:
-            fun, _ = expr.unpack()
-            all_results.extend([replace(expr, alt) for alt in cat if alt != fun])
-        return all_results
-    else:
-        fun, _ = expr.unpack()
-        return [replace(expr, alt) for alt in cats if alt != fun]
+        return pgf.Expr(fun, [replace(arg, cat, target_fun) for arg in args])
+
+    root, _ = expr.unpack()
+    results = []
+    for cat in _get_groups(cats, grammar):
+        # a category that isn't in the text would only give unchanged copies
+        if _contains(expr, cat):
+            results.extend([replace(expr, cat, alt) for alt in cat if alt != root])
+    return results
 
 # generate all possible combinations
-def cartesian_substitution(expr, cats=cats):
-    # the category db can't be looped over, so use its groups of swappable functions
-    if isinstance(cats, CategoryDB):
-        cats = get_interchangeable_groups()
-    fun, args = expr.unpack()
-    cat = get_category(fun, cats)
-    # Recursively get all combinations for children, get cartesian product of children
-    children_options = [cartesian_substitution(arg, cats) for arg in args]
-    children_combinations = list(product(*children_options)) if children_options else [()]
-    results = []
-    # make substitutions
-    if cat:
-        for alt in cat:
-            for combo in children_combinations:
-                results.append(pgf.Expr(alt, list(combo)))
-    else:
-        for combo in children_combinations:
-            results.append(pgf.Expr(fun, list(combo)))
-    return results
+def cartesian_substitution(expr, cats=cats, grammar=None):
+    groups = _get_groups(cats, grammar)
+
+    def combine(expr):
+        fun, args = expr.unpack()
+        # Recursively get all combinations for children, get cartesian product of children
+        children_combinations = list(product(*[combine(arg) for arg in args]))
+        # make substitutions
+        return [pgf.Expr(alt, list(combo))
+                for alt in get_category(fun, groups) or [fun]
+                for combo in children_combinations]
+
+    return combine(expr)
 
 def separate_clause(expr, cats=cats):
     fun, args = expr.unpack()
