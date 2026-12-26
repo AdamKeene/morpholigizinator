@@ -138,6 +138,27 @@ def get_dependencies(category_name: str) -> List[str]:
     conn.close()
     return results
 
+def get_interchangeable_groups() -> List[List[str]]:
+    """Group categories that share a node type and dependencies.
+
+    Members of a group can replace each other according to the RGL docs, but a
+    given PGF may not include all of them or may give some a different type.
+    Categories with no alternatives are left out.
+    """
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute('SELECT category_name, dependency FROM dependencies ORDER BY id')
+    dependencies = {}
+    for name, dependency in cursor.fetchall():
+        dependencies.setdefault(name, []).append(dependency)
+    cursor.execute('SELECT name, node_type FROM categories ORDER BY id')
+    groups = {}
+    for name, node_type in cursor.fetchall():
+        signature = (node_type, *dependencies.get(name, []))
+        groups.setdefault(signature, []).append(name)
+    conn.close()
+    return [group for group in groups.values() if len(group) > 1]
+
 def get_category_info(category_name: str) -> Dict[str, Any]:
     """Get complete information about a category."""
     conn = sqlite3.connect(DB_FILE)

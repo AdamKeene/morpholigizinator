@@ -1,5 +1,5 @@
 import pgf
-from chart import cats
+from chart import CategoryDB, cats, get_interchangeable_groups
 from itertools import product
 
 langs = {
@@ -78,6 +78,9 @@ def substitute_all(expr, cats=cats):
 
 # generate all possible combinations
 def cartesian_substitution(expr, cats=cats):
+    # the category db can't be looped over, so use its groups of swappable functions
+    if isinstance(cats, CategoryDB):
+        cats = get_interchangeable_groups()
     fun, args = expr.unpack()
     cat = get_category(fun, cats)
     # Recursively get all combinations for children, get cartesian product of children
